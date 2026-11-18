@@ -60,10 +60,12 @@ PlasmoidItem {
     property bool lastSyncOk: true
     property bool pendingComputing: false
     property var pendingMap: ({})      // pair_id -> {pending, n, error}
-    // estado del backup remoto (SSD -> core-server)
+    // estado del backup remoto (SSD -> NAS)
     property bool remoteBackupRunning: false
     property bool lastRemoteOk: true
     property string lastRemoteText: "Sin copia remota todavía"
+    property bool nasNoLocalizado: false   // el NAS no aparece en la red (apagado o IP nueva)
+    property string nasMsg: ""
 
     // ---- tooltip del icono (hover) ----
     // main = estado del último backup remoto (fecha/hora + resultado)
@@ -130,15 +132,26 @@ PlasmoidItem {
                 root.lastSyncText = "Sin sincronizaciones todavía"
                 root.lastSyncOk = true
             }
-            // estado del backup remoto (SSD -> core-server)
+            // estado del backup remoto (SSD -> NAS)
             var rb = d.remote_backup || {}
+            var nas = d.nas || {}
+            root.nasNoLocalizado = nas.estado === "no_localizado"
+            root.nasMsg = nas.msg || rb.nas_msg || ""
             root.remoteBackupRunning = rb.running === true
             if (rb.running) {
                 root.lastRemoteOk = true
                 root.lastRemoteText = "Backup remoto EN CURSO" + (rb.pct ? "  " + rb.pct + "%" : "")
             } else if (rb.last_ts) {
                 root.lastRemoteOk = rb.last_ok === true
-                root.lastRemoteText = (rb.last_ok ? "Copia remota OK" : "Copia remota FALLÓ") + "  ·  " + rb.last_ts
+                if (rb.last_ok !== true && root.nasNoLocalizado) {
+                    // distinto de "sin conexión": el NAS no está en la red
+                    root.lastRemoteText = root.nasMsg || "NAS no localizado"
+                } else {
+                    root.lastRemoteText = (rb.last_ok ? "Copia remota OK" : "Copia remota FALLÓ") + "  ·  " + rb.last_ts
+                }
+            } else if (root.nasNoLocalizado) {
+                root.lastRemoteOk = true
+                root.lastRemoteText = root.nasMsg || "NAS no localizado"
             } else {
                 root.lastRemoteOk = true
                 root.lastRemoteText = "Sin copia remota todavía"

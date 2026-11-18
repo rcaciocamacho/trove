@@ -23,6 +23,7 @@ from pathlib import Path
 
 PORT = 8135
 PENDING_TTL = 30   # caché del cálculo de cambios pendientes (segundos)
+NAS_TTL = 300      # caché de la resolución del NAS por descubrimiento (segundos)
 USER = os.environ.get("USER") or os.environ.get("LOGNAME") or getpass.getuser()
 MEDIA_DIR = Path("/run/media") / USER
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "usbsync"
@@ -39,9 +40,9 @@ DEFAULT_CONFIG = {
     "sync_interval_hours": 3,     # cada cuántas horas sincronizar si hay cambios pendientes (0 = desactivado)
     "default_delete": False,    # espejo exacto (--delete) por defecto en pares nuevos
     "pairs": [],                # [{id, source, dest_rel, delete}]
-    "remote_backup": {          # backup diario completo de la SSD -> core-server (snapshots rotativos)
+    "remote_backup": {          # backup diario completo de la SSD -> NAS (snapshots rotativos)
         "enabled": False,
-        "host": "192.168.0.20",
+        "host": "",             # override manual (nombre/IP); vacío = resolver "truenas" por descubrimiento
         "user": "rccamacho",
         "ssh_key": "~/.ssh/id_ed25519",
         "base_dir": "/backups/StorageSSD",
@@ -85,6 +86,14 @@ state = {
         "pct": None,
         "last_line": "",
         "last_attempt_ts": 0.0,
+    },
+    "nas": {            # NAS resuelto por descubrimiento (nombre "truenas")
+        "host": "",
+        "estado": "desconocido",   # desconocido | resuelto | no_localizado
+        "msg": "",
+        "origen": "",
+        "ts": 0.0,
+        "resolving": False,
     },
     "lock": threading.Lock(),
 }
@@ -592,16 +601,97 @@ def monitor_loop():
             log(f"monitor error: {e}")
         time.sleep(2)
 
+# ---------------------------------------------------------------- NAS por descubrimiento
+
+def _host_manual() -> str:
+    """Host configurado a mano (nombre o IP). Vacío = usar el descubrimiento."""
+    return ((state["config"].get("remote_backup") or {}).get("host") or "").strip()
+
+
+def _resolver_nas_sync(force: bool = False) -> dict:
+    """Resuelve el NAS ("truenas") por descubrimiento y lo cachea NAS_TTL segundos.
+
+    Devuelve {host, estado, msg, origen, ts} con estado "resuelto" | "no_localizado".
+    Nunca inventa una IP: si el detector no lo localiza, host queda vacío y el
+    mensaje lo dice explícitamente (el widget distingue "NAS no localizado" de
+    "sin conexión").
+    """
+    with state["lock"]:
+        nas = state["nas"]
+        if nas["resolving"]:
+            return dict(nas)
+        if not force and nas["estado"] != "desconocido" and (time.time() - nas["ts"]) < NAS_TTL:
+            return dict(nas)
+        nas["resolving"] = True
+
+    host, origen = "", ""
+    estado, msg = "no_localizado", "NAS no localizado: apagado o con IP nueva"
+    try:
+        lib = Path.home() / ".local" / "lib"
+        if str(lib) not in sys.path:
+            sys.path.insert(0, str(lib))
+        from homelab.discovery import resolver as _resolver  # import perezoso: el backend arranca sin él
+
+        hall = _resolver(["truenas"], forzar=force).get("truenas")
+        if hall is not None:
+            host, origen, estado = hall.ip, hall.origen, "resuelto"
+            msg = f"NAS en {hall.ip} ({hall.origen})"
+    except KeyError:
+        msg = "NAS no localizado: 'truenas' no está en el catálogo del homelab"
+    except Exception as exc:  # detector ausente, red caída, catálogo roto…
+        msg = f"NAS no localizado: descubrimiento no disponible ({type(exc).__name__})"
+    finally:
+        with state["lock"]:
+            state["nas"].update(host=host, estado=estado, msg=msg, origen=origen,
+                                ts=time.time(), resolving=False)
+            resultado = dict(state["nas"])
+    log(f"[NAS] {msg}")
+    return resultado
+
+
+def _resolver_nas_async() -> None:
+    """Lanza la resolución en un hilo: un poll del widget nunca debe barrer la LAN."""
+    with state["lock"]:
+        nas = state["nas"]
+        if nas["resolving"]:
+            return
+        if nas["estado"] != "desconocido" and (time.time() - nas["ts"]) < NAS_TTL:
+            return
+    threading.Thread(target=_resolver_nas_sync, daemon=True).start()
+
+
+def _estado_nas() -> dict:
+    """Copia del estado del NAS para /api/status, sin bloquear (resuelve en 2º plano)."""
+    _resolver_nas_async()
+    with state["lock"]:
+        return dict(state["nas"])
+
+
+def _remote_host() -> str:
+    """Host del backup remoto: override manual o el NAS resuelto por descubrimiento."""
+    manual = _host_manual()
+    if manual:
+        return manual
+    nas = state["nas"]
+    if nas["estado"] == "desconocido" or (time.time() - nas["ts"]) > NAS_TTL:
+        nas = _resolver_nas_sync()   # reintenta si el estado caducó (NAS apagado y vuelto)
+    return nas.get("host") or ""
+
+
 # ---------------------------------------------------------------- remote backup (SSD -> core-server)
 
 REMOTE_BACKUP_SSH_KEY = str(Path.home() / ".ssh" / "id_ed25519")
 
 def _remote_ssh_cmd(command: str, timeout: int = 60) -> subprocess.CompletedProcess:
-    """Ejecuta un comando remoto en el core-server vía SSH (una sóla ejecución)."""
+    """Ejecuta un comando remoto en el NAS vía SSH (una sóla ejecución)."""
     rb = state["config"].get("remote_backup") or {}
-    host = rb.get("host") or ""
+    host = _remote_host()
     user = rb.get("user") or USER
     key = rb.get("ssh_key") or REMOTE_BACKUP_SSH_KEY
+    if not host:
+        # sin NAS no se inventa un destino: se devuelve un fallo explícito
+        motivo = state["nas"].get("msg") or "NAS no localizado"
+        return subprocess.CompletedProcess([], 2, "", motivo)
     cmd = ["ssh", "-i", os.path.expanduser(key), "-o", "BatchMode=yes",
            "-o", "StrictHostKeyChecking=no", "-o", "ConnectTimeout=8",
            f"{user}@{host}", command]
@@ -650,15 +740,18 @@ def run_remote_backup(trigger: str = "manual") -> dict:
             return {"ok": False, "msg": "otra sync en curso", "snapshot": None}
     if not rb.get("enabled"):
         return {"ok": False, "msg": "backup remoto desactivado", "snapshot": None}
-    if not rb.get("host"):
-        return {"ok": False, "msg": "host remoto sin configurar", "snapshot": None}
+    host = _remote_host()
+    if not host:
+        motivo = state["nas"].get("msg") or "NAS no localizado"
+        _mark_remote_failure(motivo, trigger)
+        return {"ok": False, "msg": motivo, "snapshot": None, "nas": dict(state["nas"])}
     ssd = detect_ssd()
     if not ssd["connected"]:
         return {"ok": False, "msg": "SSD no conectada", "snapshot": None}
 
     src = ssd["mount"].rstrip("/")
     base = (rb.get("base_dir") or "").rstrip("/")
-    remote = f"{rb.get('user') or USER}@{rb.get('host')}"
+    remote = f"{rb.get('user') or USER}@{host}"
     key = os.path.expanduser(rb.get("ssh_key") or REMOTE_BACKUP_SSH_KEY)
     snapshot = time.strftime("%Y-%m-%d")
     dest_path = f"{base}/{snapshot}"
@@ -858,6 +951,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/status":
             ssd = detect_ssd()
+            nas = _estado_nas()   # no bloquea: si toca resolver, lo hace en 2º plano
             with state["lock"]:
                 sync = {k: state["sync"][k] for k in
                         ("running", "pair_id", "pair_label", "started", "pct",
@@ -865,6 +959,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send({
                 "ok": True,
                 "ssd": ssd,
+                "nas": nas,
                 "autosync_on_connect": bool(state["config"].get("autosync_on_connect")),
                 "autosync_periodic": bool(state["config"].get("autosync_periodic")),
                 "check_interval_min": int(state["config"].get("check_interval_min") or 10),
@@ -875,7 +970,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "last_remote_backup": state["last_remote_backup"],
                 "remote_backup": {
                     "enabled": bool((state["config"].get("remote_backup") or {}).get("enabled")),
-                    "host": (state["config"].get("remote_backup") or {}).get("host", ""),
+                    "host": _host_manual() or nas.get("host", ""),
+                    "nas_estado": nas.get("estado", "desconocido"),
+                    "nas_msg": nas.get("msg", ""),
                     "base_dir": (state["config"].get("remote_backup") or {}).get("base_dir", ""),
                     "backup_hour": (state["config"].get("remote_backup") or {}).get("backup_hour", 5),
                     "retention_days": (state["config"].get("remote_backup") or {}).get("retention_days", 7),
@@ -890,7 +987,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 },
                 "pairs_count": len(state["config"].get("pairs", [])),
                 "pairs": state["config"].get("pairs", []),
-                "version": "1.3.0",
+                "version": "1.4.0",
             })
         elif path == "/api/pairs":
             self._send({"ok": True, "pairs": state["config"].get("pairs", [])})
@@ -1048,6 +1145,7 @@ def main():
         save_config()
     ssd = detect_ssd()
     log(f"Backend arrancado (puerto {PORT}); SSD {'conectada: ' + ssd['label'] if ssd['connected'] else 'no detectada'}")
+    _resolver_nas_async()   # el NAS se resuelve en 2º plano: el arranque no espera al barrido
     threading.Thread(target=monitor_loop, daemon=True).start()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.serve_forever()
