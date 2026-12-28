@@ -348,6 +348,13 @@ PlasmoidItem {
     //  PANEL EXPANDIDO
     // ============================================================
     fullRepresentation: Item {
+        // Barra de acento: degradado del prompt (tema de la casa)
+        GradienteCasa {
+            z: 10
+            anchors.top: parent.top
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.max(0, parent.width - 24)
+        }
         implicitWidth: 460
         implicitHeight: mainCol.implicitHeight + 2 * root.mMargin
 
