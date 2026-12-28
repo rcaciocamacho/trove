@@ -140,7 +140,7 @@ KCM.SimpleKCM {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 30
                 radius: 4
-                color: "#0b1620"
+                color: "#181825"
                 // MouseArea PRIMERO (z-order inferior) para que los botones reciban clics
                 MouseArea {
                     anchors.fill: parent

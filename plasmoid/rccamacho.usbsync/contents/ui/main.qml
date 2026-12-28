@@ -18,10 +18,10 @@ PlasmoidItem {
     readonly property color cDim:    Qt.alpha(Kirigami.Theme.textColor, 0.60)   // pies / captions
     readonly property color cCard:   Qt.alpha(Kirigami.Theme.textColor, 0.05)   // fondo de tarjeta
     readonly property color cBorder: Qt.alpha(Kirigami.Theme.textColor, 0.10)   // borde / track / divisor
-    readonly property color cOK:     "#2ecc71"   // verde  — conectado / ok
-    readonly property color cWarn:   "#f39c12"   // ámbar  — aviso
-    readonly property color cErr:    "#e74c3c"   // rojo   — crítico / caído
-    readonly property color cInfo:   "#3498db"   // azul   — acento informativo (sincronización)
+    readonly property color cOK:     "#a6e22e"   // verde  — conectado / ok
+    readonly property color cWarn:   "#f9e2af"   // ámbar  — aviso
+    readonly property color cErr:    "#f38ba8"   // rojo   — crítico / caído
+    readonly property color cInfo:   "#89b4fa"   // azul   — acento informativo (sincronización)
 
     // medidas (escala LibreLinkUp)
     readonly property int rCard:   8
@@ -42,7 +42,7 @@ PlasmoidItem {
     readonly property color cTextDim: root.cDim
     readonly property color cTextMed: root.cMed
     // backup remoto (SSD -> core-server): tono propio, distinto del azul de la sync local
-    readonly property color cRemote:  "#9b59b6"
+    readonly property color cRemote:  "#89dceb"
 
     property string apiUrl: "http://127.0.0.1:8135"
     property bool backendUp: false
