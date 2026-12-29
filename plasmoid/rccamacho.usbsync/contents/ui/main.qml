@@ -73,10 +73,14 @@ PlasmoidItem {
     // OJO KF6: toolTipMainText/SubText son propiedades DIRECTAS del PlasmoidItem raíz,
     // ya NO cuelgan del objeto Plasmoid adjunto (sintaxis Plasma 5, provoca
     // "Cannot assign to non-existent property").
-    toolTipMainText: root.lastRemoteText
-    toolTipSubText: root.syncRunning
-        ? ("Sincronizando " + (root.syncPctGlobal !== "" ? root.syncPctGlobal + "%" : "…"))
-        : (root.ssdConnected ? ("SSD " + root.ssdLabel + " conectada") : "SSD no conectada")
+    // Tooltip responsive de la casa: el ancho es el natural del texto con tope y el
+    // alto el que pida el texto envuelto; fuentes y márgenes en gridUnits.
+    toolTipItem: TooltipCasa {
+        titulo: root.lastRemoteText
+        texto: root.syncRunning
+            ? ("Sincronizando " + (root.syncPctGlobal !== "" ? root.syncPctGlobal + "%" : "…"))
+            : (root.ssdConnected ? ("SSD " + root.ssdLabel + " conectada") : "SSD no conectada")
+    }
 
     ListModel { id: pairs }            // {id, source, dest_rel, del, last_ts, last_ok, last_files}
 
