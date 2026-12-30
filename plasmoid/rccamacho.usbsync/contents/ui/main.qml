@@ -367,9 +367,11 @@ PlasmoidItem {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
+            anchors.bottom: parent.bottom
             anchors.leftMargin: root.mMargin
             anchors.rightMargin: root.mMargin
             anchors.topMargin: root.mMargin
+            anchors.bottomMargin: root.mMargin
             spacing: root.gSpace
 
             // ---------- header ----------
@@ -482,12 +484,13 @@ PlasmoidItem {
             ListView {
                 id: pairList
                 Layout.fillWidth: true
+                Layout.fillHeight: true
                 Layout.preferredHeight: contentHeight
                 visible: pairs.count > 0
                 clip: true
                 model: pairs
                 spacing: root.gSpace - 2
-                interactive: false
+                interactive: true
 
                 delegate: Rectangle {
                     width: pairList.width
@@ -645,6 +648,12 @@ PlasmoidItem {
                         color: root.cDim
                     }
                 }
+            }
+
+            // hueco elástico sólo si la lista de pares no está visible
+            Item {
+                Layout.fillHeight: true
+                visible: !(pairs.count > 0)
             }
 
             // ---------- última sincronización ----------
