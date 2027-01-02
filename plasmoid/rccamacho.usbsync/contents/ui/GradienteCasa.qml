@@ -1,7 +1,8 @@
 import QtQuick
+import org.kde.kirigami as Kirigami
 
-// Barra de acento con el degradado del prompt de zsh (tema de la casa):
-// rosa -> malva -> azul -> turquesa -> verde. Se coloca en la cabecera del popup.
+// Barra de acento: degradado del color de acento del sistema, que sigue al fondo de
+// pantalla (accentColorFromWallpaper). Se coloca en la cabecera del popup.
 Rectangle {
     id: barra
     height: 3
@@ -9,10 +10,8 @@ Rectangle {
     opacity: 0.9
     gradient: Gradient {
         orientation: Gradient.Horizontal
-        GradientStop { position: 0.00; color: "#f5c2e7" }
-        GradientStop { position: 0.25; color: "#cba6f7" }
-        GradientStop { position: 0.50; color: "#89b4fa" }
-        GradientStop { position: 0.75; color: "#94e2d5" }
-        GradientStop { position: 1.00; color: "#a6e22e" }
+        GradientStop { position: 0.00; color: Qt.lighter(Kirigami.Theme.focusColor, 1.30) }
+        GradientStop { position: 0.50; color: Kirigami.Theme.focusColor }
+        GradientStop { position: 1.00; color: Qt.darker(Kirigami.Theme.focusColor, 1.10) }
     }
 }

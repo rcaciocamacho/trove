@@ -21,7 +21,9 @@ PlasmoidItem {
     readonly property color cOK:     "#a6e22e"   // verde  — conectado / ok
     readonly property color cWarn:   "#f9e2af"   // ámbar  — aviso
     readonly property color cErr:    "#f38ba8"   // rojo   — crítico / caído
-    readonly property color cInfo:   "#89b4fa"   // azul   — acento informativo (sincronización)
+    // acento del sistema: sigue al fondo de pantalla (accentColorFromWallpaper)
+    readonly property color cAccent: Kirigami.Theme.focusColor
+    readonly property color cInfo:   Qt.lighter(cAccent, 1.30)   // acento informativo = acento del sistema
 
     // medidas (escala LibreLinkUp)
     readonly property int rCard:   8
